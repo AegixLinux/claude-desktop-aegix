@@ -503,6 +503,73 @@ t_timeout_exit_codes() {
   expect_exit 137 "$rc"
 }
 
+# --- launcher tests ----------------------------------------------------------
+
+# Runs the launcher with a stand-in binary that prints its arguments, a chosen
+# D-Bus services dir, and a fake dbus-send whose answer the test controls.
+run_launcher() { # run_launcher <services-dir> <owner:true|false> [env...] [-- args]
+  local svc=$1 owner=$2; shift 2
+  local envs=() args=()
+  while [[ $# -gt 0 && $1 != -- ]]; do envs+=("$1"); shift; done
+  [[ ${1:-} == -- ]] && { shift; args=("$@"); }
+  mkdir -p "$TMP/bin" "$TMP/cfg"
+  printf '#!/bin/sh\necho "   boolean %s"\n' "$owner" > "$TMP/bin/dbus-send"
+  chmod +x "$TMP/bin/dbus-send"
+  env PATH="$TMP/bin:$PATH" XDG_CONFIG_HOME="$TMP/cfg" XDG_CURRENT_DESKTOP= \
+      CLAUDE_DESKTOP_BIN=echo CLAUDE_DESKTOP_DBUS_SERVICES="$svc" \
+      "${envs[@]}" sh "$REPO/claude-desktop.sh" "${args[@]}"
+}
+
+make_secret_service_dir() {
+  mkdir -p "$TMP/svc"
+  printf '[D-BUS Service]\nName=org.freedesktop.secrets\nExec=/bin/true\n' \
+    > "$TMP/svc/org.freedesktop.secrets.service"
+}
+
+t_launcher_adds_password_store_with_service_file() {
+  fresh_tmp; make_secret_service_dir
+  expect_contains "$(run_launcher "$TMP/svc" false)" "--password-store=gnome-libsecret"
+}
+
+t_launcher_adds_password_store_with_running_provider() {
+  fresh_tmp; mkdir -p "$TMP/empty"
+  expect_contains "$(run_launcher "$TMP/empty" true)" "--password-store=gnome-libsecret"
+}
+
+t_launcher_no_provider_no_flag() {
+  fresh_tmp; mkdir -p "$TMP/empty"
+  local out; out=$(run_launcher "$TMP/empty" false)
+  [[ $out != *--password-store* ]] || _t_fail "flag added with no provider: $out"
+}
+
+t_launcher_kde_left_alone() {
+  fresh_tmp; make_secret_service_dir
+  local out; out=$(run_launcher "$TMP/svc" true XDG_CURRENT_DESKTOP=KDE)
+  [[ $out != *--password-store* ]] || _t_fail "flag added on KDE: $out"
+}
+
+t_launcher_conf_password_store_wins() {
+  fresh_tmp; make_secret_service_dir; mkdir -p "$TMP/cfg"
+  printf -- '--password-store=basic\n' > "$TMP/cfg/claude-desktop-flags.conf"
+  local out; out=$(run_launcher "$TMP/svc" true)
+  expect_contains "$out" "--password-store=basic" || return 1
+  [[ $out != *gnome-libsecret* ]] || _t_fail "conf choice overridden: $out"
+}
+
+t_launcher_cli_password_store_wins() {
+  fresh_tmp; make_secret_service_dir
+  local out; out=$(run_launcher "$TMP/svc" true -- --password-store=kwallet6)
+  [[ $out != *gnome-libsecret* ]] || _t_fail "command-line choice overridden: $out"
+}
+
+t_launcher_conf_without_password_store_still_gets_it() {
+  fresh_tmp; make_secret_service_dir; mkdir -p "$TMP/cfg"
+  printf -- '# gpu on\n--use-angle=gl-egl\n' > "$TMP/cfg/claude-desktop-flags.conf"
+  local out; out=$(run_launcher "$TMP/svc" false)
+  expect_contains "$out" "--use-angle=gl-egl" || return 1
+  expect_contains "$out" "--password-store=gnome-libsecret"
+}
+
 # --- runner ------------------------------------------------------------------
 all_tests=$(declare -F | awk '$3 ~ /^t_/ {print $3}')
 tests=${*:-$all_tests}

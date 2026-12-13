@@ -36,7 +36,7 @@ pulseaudio -
 libayatana-appindicator3-1 libappindicator-gtk3
 libappindicator3-1 libappindicator-gtk3
 ca-certificates -
-gnome-keyring gnome-keyring
+gnome-keyring org.freedesktop.secrets
 plasma-workspace -
 bubblewrap bubblewrap
 socat socat

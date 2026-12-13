@@ -21,12 +21,13 @@ git clone https://github.com/aegixlinux/claude-desktop-aegix && cd claude-deskto
 
 - Skips Debian/Ubuntu-only install steps: the AppArmor profile, the apt repo
   registration, unattended-upgrades, and the GNOME Shell search provider.
-- `/usr/bin/claude-desktop` is a small wrapper that supports per-user flags.
+- `/usr/bin/claude-desktop` is a small wrapper that supports per-user flags and
+  turns on encrypted secret storage outside GNOME and KDE.
 
 ## GPU flags
 
 Put extra Chromium/Electron flags, one per line, in `~/.config/claude-desktop-flags.conf`.
-If that file exists, it fully decides the flags.
+If that file exists, it fully decides the GPU flags.
 
 If the file does not exist and the NVIDIA proprietary driver is running under X11, the
 wrapper applies this automatically:
@@ -60,6 +61,28 @@ sessions survive:
 ```
 pkill -9 -f 'claude-desktop --type=gpu-process'
 ```
+
+## Secret storage
+
+Chromium chooses its keystore from `XDG_CURRENT_DESKTOP`. On window managers it does
+not recognise (dwm, i3, sway and so on) it falls back to an unencrypted store, and the
+app shows a banner: it will not save SSH passwords or environment variables, and
+extension secrets are not encrypted.
+
+The wrapper fixes that by adding `--password-store=gnome-libsecret` whenever a Secret
+Service provider is installed or running. Despite the flag's name, any provider of
+`org.freedesktop.secrets` works: `gnome-keyring` (what Aegix ships), KeePassXC,
+`pass-secret-service`. The package depends on that virtual name, so pacman asks you to
+pick one if you have none. Chromium keeps a single master key in the provider and
+encrypts the rest on disk with it.
+
+The wrapper leaves the choice alone on KDE (Chromium picks KWallet itself) and when you
+set `--password-store=...` yourself, in the conf file or on the command line. To go
+back to the unencrypted store, add `--password-store=basic` to the conf file.
+
+To have gnome-keyring unlock with your login password instead of asking, add
+`auth optional pam_gnome_keyring.so` and `session optional pam_gnome_keyring.so auto_start`
+to `/etc/pam.d/system-login`, after the `system-auth` includes.
 
 ## Restarting the app
 
